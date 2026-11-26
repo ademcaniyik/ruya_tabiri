@@ -54,3 +54,14 @@ CREATE TABLE IF NOT EXISTS iap_transactions (
   UNIQUE KEY uq_iap_tx (tx_key),
   KEY idx_iap_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Yönetim paneli işlem kaydı (giriş denemeleri, kredi değişiklikleri, silme, bildirim)
+CREATE TABLE IF NOT EXISTS admin_log (
+  id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  action      VARCHAR(40)  NOT NULL,
+  detail      VARCHAR(500) NULL,
+  ip          VARCHAR(64)  NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_admin_ip (action, ip, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
