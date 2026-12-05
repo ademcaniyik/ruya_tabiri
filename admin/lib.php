@@ -125,6 +125,93 @@ function short($s, $n = 60)
     return mb_strlen($s) > $n ? mb_substr($s, 0, $n) . '…' : $s;
 }
 
+// "3 saat önce" biçimi (veritabanı UTC)
+function ago($utc)
+{
+    if (!$utc) {
+        return '-';
+    }
+    $diff = time() - strtotime($utc . ' UTC');
+    if ($diff < 60) {
+        return 'az önce';
+    }
+    if ($diff < 3600) {
+        return floor($diff / 60) . ' dk önce';
+    }
+    if ($diff < 86400) {
+        return floor($diff / 3600) . ' sa önce';
+    }
+    if ($diff < 86400 * 30) {
+        return floor($diff / 86400) . ' gün önce';
+    }
+    return tr_time($utc);
+}
+
+// Kimlik biçiminden giriş türü tahmini (Apple: 000000.hex32.0000)
+function provider($uid)
+{
+    return preg_match('/^\d{6}\.[0-9a-f]{32}\.\d{4}$/', (string) $uid) ? 'Apple' : 'Diğer';
+}
+
+function initials($name, $fallback = '?')
+{
+    $name = trim((string) $name);
+    if ($name === '') {
+        return $fallback;
+    }
+    $parts = preg_split('/\s+/u', $name);
+    $s = mb_strtoupper(mb_substr($parts[0], 0, 1));
+    if (count($parts) > 1) {
+        $s .= mb_strtoupper(mb_substr(end($parts), 0, 1));
+    }
+    return $s;
+}
+
+function badge($text, $kind = '')
+{
+    return '<span class="badge ' . h($kind) . '">' . h($text) . '</span>';
+}
+
+// Kredi durumu: bakiye varsa sayı, bittiyse yenilenme zamanı
+function credit_cell($token, $tokenAt)
+{
+    if ((int) $token > 0) {
+        return '<b>' . (int) $token . '</b>';
+    }
+    $left = '';
+    if ($tokenAt) {
+        $renew = strtotime($tokenAt . ' UTC') + 86400;
+        $left = $renew > time() ? ' <span class="mut">(' . floor(($renew - time()) / 3600) . ' sa sonra yenilenir)</span>' : ' <span class="mut">(yenilenmeli)</span>';
+    }
+    return badge('0', 'bad') . $left;
+}
+
+function bars_chart($data)
+{
+    $max = max(1, max($data));
+    $keys = array_keys($data);
+    $s = '<div class="bar">';
+    foreach ($data as $d => $c) {
+        $s .= '<i title="' . h($d . ': ' . $c) . '" style="height:' . ($c ? max(6, (int) round($c / $max * 100)) : 2) . '%"></i>';
+    }
+    $s .= '</div><div class="barlab"><span>' . h(date('d.m', strtotime($keys[0]))) . '</span><span>Toplam ' . array_sum($data) . ' · en yüksek ' . $max . '</span><span>' . h(date('d.m', strtotime(end($keys)))) . '</span></div>';
+    return $s;
+}
+
+function day_series($table, $col, $n = 30)
+{
+    $got = [];
+    foreach (db("SELECT DATE($col) d, COUNT(*) c FROM $table WHERE $col >= UTC_DATE() - INTERVAL " . ($n - 1) . " DAY GROUP BY d") ?? [] as $r) {
+        $got[$r['d']] = (int) $r['c'];
+    }
+    $out = [];
+    for ($i = $n - 1; $i >= 0; $i--) {
+        $d = gmdate('Y-m-d', strtotime("-$i day"));
+        $out[$d] = $got[$d] ?? 0;
+    }
+    return $out;
+}
+
 function render($title, $body, $active = '')
 {
     $nav = ['dash' => 'Pano', 'users' => 'Kullanıcılar', 'purchases' => 'Satın almalar', 'push' => 'Bildirim', 'log' => 'Kayıt'];
@@ -156,7 +243,7 @@ header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:12px
 header nav{display:flex;flex-wrap:wrap;gap:4px;flex:1}header nav a{padding:6px 10px;border-radius:8px;color:var(--mut);text-decoration:none}
 header nav a.on,header nav a:hover{background:var(--line);color:var(--ink)}
 main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}h1{font-size:22px;margin:0 0 16px}h2{font-size:17px;margin:26px 0 10px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
 .card b{display:block;font-size:26px;line-height:1.2}.card span{color:var(--mut);font-size:13px}
 table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}th{color:var(--mut);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
@@ -168,5 +255,18 @@ button.bad{background:var(--bad)}button.link{background:none;color:var(--mut);pa
 .flash.ok{background:color-mix(in srgb,var(--ok) 18%,transparent)}.flash.err{background:color-mix(in srgb,var(--bad) 18%,transparent)}
 .login{max-width:340px;margin:12vh auto;padding:0 16px}details{margin:6px 0}summary{cursor:pointer;color:var(--acc)}pre{white-space:pre-wrap;word-break:break-word;margin:6px 0;font:inherit}
 .bar{display:flex;align-items:flex-end;gap:3px;height:70px}.bar i{flex:1;background:var(--acc);border-radius:3px 3px 0 0;min-height:2px;opacity:.85}.pager{display:flex;gap:10px;margin-top:12px}
+
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:var(--line);color:var(--ink)}
+.badge.ok{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}.badge.bad{background:color-mix(in srgb,var(--bad) 22%,transparent);color:var(--bad)}.badge.acc{background:color-mix(in srgb,var(--acc) 24%,transparent);color:var(--acc)}
+.av{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:var(--acc);color:#fff;font-weight:700;font-size:13px;flex:none}
+.av.big{width:56px;height:56px;font-size:20px}.who{display:flex;gap:10px;align-items:center}.who div{line-height:1.25;min-width:0}.who small{color:var(--mut);display:block;overflow:hidden;text-overflow:ellipsis}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.pills a{padding:5px 12px;border-radius:99px;background:var(--card);border:1px solid var(--line);color:var(--mut);text-decoration:none;font-size:13px}.pills a.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.toolbar input{flex:2;min-width:200px}.toolbar select{flex:1;min-width:150px}
+tbody tr:hover td{background:color-mix(in srgb,var(--acc) 8%,transparent)}th a{color:inherit;text-decoration:none}td b{font-size:15px}
+.barlab{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:6px}.bar{height:90px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}.kv dt{color:var(--mut)}.kv dd{margin:0;word-break:break-all}
+.card.hot b{color:var(--acc)}.sub{font-size:12px;color:var(--mut);margin-top:2px;display:block}.quick{display:flex;gap:6px;flex-wrap:wrap}.quick form{display:inline}.quick button{padding:6px 12px}
+@media (max-width:720px){header nav{flex:1 1 100%;order:3;flex-wrap:nowrap;overflow-x:auto}header nav a{white-space:nowrap}th,td{padding:7px 8px}}
+.hero{display:flex;gap:16px;align-items:center;margin-bottom:14px}.hero h1{margin:0}
 CSS;
 }
